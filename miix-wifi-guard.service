@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconnects Wi-Fi when the connection is lost
+After=NetworkManager.service
+
+[Service]
+ExecStart=/usr/local/bin/miix-wifi-guard watch
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,118 @@
+#!/usr/bin/python3
+"""Usage: sudo miix-wifi-guard        checks the Wi-Fi once
+       sudo miix-wifi-guard watch  checks every minute and reconnects, started by systemd
+
+Reconnects when the router does not answer or when broadcasts stop arriving:
+other devices cannot find the tablet then, although it looks connected.
+Does nothing while Wi-Fi is switched off in the desktop.
+"""
+import glob
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90).stdout.strip()
+    except (subprocess.TimeoutExpired, OSError):
+        return ''
+
+
+def device():
+    return next((p.split('/')[4] for p in glob.glob('/sys/class/net/*/wireless')), None)
+
+
+def router(dev):
+    """Address of the router, if it answers. One that ignores ping still answers the address lookup."""
+    words = run('ip', '-4', 'route', 'show', 'default', 'dev', dev).split()
+    if 'via' not in words:
+        return None
+    address = words[words.index('via') + 1]
+    if ' 0% packet loss' in run('ping', '-c1', '-W2', address) or run('ping', '-c4', '-W2', address).count('bytes from'):
+        return address
+    return address if 'REACHABLE' in run('ip', 'neigh', 'show', address, 'dev', dev) else None
+
+
+def hears_broadcasts(dev):
+    """Asks the router for an IPv6 announcement. Without a sender address it has to answer to everyone."""
+    with open(f'/sys/class/net/{dev}/address') as f:
+        mac = bytes.fromhex(f.read().strip().replace(':', ''))
+    target = socket.inet_pton(socket.AF_INET6, 'ff02::2')
+    # Router solicitation: type 133, checksum over the sender ::, the target and the message.
+    total = sum(struct.unpack('!8H', target)) + 8 + 58 + (133 << 8)
+    total = (total >> 16) + (total & 0xffff)
+    packet = struct.pack('!IHBB', 6 << 28, 8, 58, 255) + bytes(16) + target + struct.pack('!BBHI', 133, 0, ~total & 0xffff, 0)
+    with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x86dd)) as s:
+        s.bind((dev, 0x86dd))
+        for _ in range(3):
+            s.send(bytes.fromhex('333300000002') + mac + b'\x86\xdd' + packet)
+            end = time.monotonic() + 4
+            while (left := end - time.monotonic()) > 0:
+                s.settimeout(left)
+                try:
+                    data = s.recv(2000)
+                except TimeoutError:
+                    break
+                if data[0] & 1 and data[6:12] != mac:
+                    return True
+    return False
+
+
+def connecting(dev):
+    state = run('nmcli', '-g', 'GENERAL.STATE', 'device', 'show', dev).split(' ')[0]
+    return state.isdigit() and 40 <= int(state) < 100
+
+
+def watch():
+    heard, deaf, failed = False, 0, 0
+    while True:
+        # The chip needs several attempts on some days, so they follow each other quickly while offline.
+        time.sleep(10 if failed else 60)
+        dev = device()
+        if run('nmcli', '-g', 'WIFI', 'radio') != 'enabled' or (dev and connecting(dev)):
+            continue
+        try:
+            if dev and router(dev):
+                if failed:
+                    print('connected again', flush=True)
+                failed = 0
+                if hears_broadcasts(dev):
+                    heard, deaf = True, 0
+                    continue
+                deaf += 1
+                # A router without IPv6 never answers, so silence counts only after an answer.
+                if not heard or deaf < 3:
+                    continue
+                print('broadcasts do not arrive, reconnecting', flush=True)
+            else:
+                failed += 1
+                print('no connection to the router, reconnecting', flush=True)
+        except OSError as e:
+            failed += 1
+            print(f'{e}, reconnecting', flush=True)
+        heard, deaf = False, 0
+        if failed % 30 == 3:
+            print('restarting the network services', flush=True)
+            run('systemctl', 'restart', 'wpa_supplicant', 'NetworkManager')
+            time.sleep(30)
+        elif dev:
+            active = run('nmcli', '-g', 'GENERAL.CON-UUID', 'device', 'show', dev)
+            run('nmcli', '-w', '60', *(('connection', 'up', 'uuid', active) if active else ('device', 'connect', dev)))
+
+
+if sys.argv[1:] == ['watch']:
+    watch()
+elif sys.argv[1:]:
+    sys.exit(__doc__.strip())
+elif os.geteuid():
+    sys.exit('needs root, run: sudo miix-wifi-guard')
+elif not device() or not router(device()):
+    sys.exit('PROBLEM: no connection to the router')
+else:
+    print('ok: the router answers')
+    print('ok: broadcasts arrive' if hears_broadcasts(device()) else
+          'PROBLEM: no broadcasts (normal only when the router has no IPv6)')
