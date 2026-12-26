@@ -14,6 +14,8 @@ import subprocess
 import sys
 import time
 
+DRIVER = 'r8723bs'
+
 
 def run(*cmd):
     try:
@@ -67,9 +69,21 @@ def connecting(dev):
     return state.isdigit() and 40 <= int(state) < 100
 
 
+def reload_driver():
+    # Once stuck, the driver refuses every connection until it is loaded anew.
+    print('reloading the Wi-Fi driver', flush=True)
+    run('modprobe', '-r', DRIVER)
+    time.sleep(2)
+    run('modprobe', DRIVER)
+    if not os.path.isdir(f'/sys/module/{DRIVER}'):
+        print('PROBLEM: the Wi-Fi driver does not load', flush=True)
+
+
 def watch():
-    heard, deaf, failed = False, 0, 0
+    heard, deaf, failed, present = False, 0, 0, False
     while True:
+        # Other Wi-Fi chips keep their driver. The answer is kept for the case that unloading works and loading fails.
+        present = present or os.path.isdir(f'/sys/module/{DRIVER}')
         # The chip needs several attempts on some days, so they follow each other quickly while offline.
         time.sleep(10 if failed else 60)
         dev = device()
@@ -98,6 +112,9 @@ def watch():
         if failed % 30 == 3:
             print('restarting the network services', flush=True)
             run('systemctl', 'restart', 'wpa_supplicant', 'NetworkManager')
+            time.sleep(30)
+        elif failed % 30 == 6 and present:
+            reload_driver()
             time.sleep(30)
         elif dev:
             active = run('nmcli', '-g', 'GENERAL.CON-UUID', 'device', 'show', dev)

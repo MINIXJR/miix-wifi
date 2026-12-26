@@ -7,7 +7,7 @@ It checks the connection every minute and reconnects when
 - the router does not answer, or
 - broadcasts no longer arrive. The tablet looks connected then, but other devices cannot find it.
 
-When reconnecting does not help, it restarts the network services.
+When reconnecting does not help, it restarts the network services. After about five minutes offline, it also reloads the Wi-Fi driver, because `r8723bs` can get stuck and then refuses every connection (`Association request to the driver failed` in the log). Drivers of other Wi-Fi chips are left alone.
 
 ## Installation
 
