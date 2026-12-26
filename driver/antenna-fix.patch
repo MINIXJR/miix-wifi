@@ -1,0 +1,48 @@
+--- a/Makefile
++++ b/Makefile
+@@ -62,4 +62,4 @@
+ 
+ obj-$(CONFIG_RTL8723BS) := r8723bs.o
+ 
+-ccflags-y += -I$(srctree)/$(src)/include -I$(srctree)/$(src)/hal
++ccflags-y += -I$(src)/include -I$(src)/hal
+--- a/hal/HalBtc8723b1Ant.c
++++ b/hal/HalBtc8723b1Ant.c
+@@ -3,6 +3,8 @@
+  *
+  * Copyright(c) 2007 - 2012 Realtek Corporation. All rights reserved.
+  *
++ * Changed 2026-12-26: antenna switch forced in EXhalbtc8723b1ant_ConnectNotify()
++ *
+  ******************************************************************************/
+ 
+ #include "Mp_Precomp.h"
+@@ -2307,11 +2309,16 @@
+ 	bool bBtCtrlAggBufSize = false;
+ 	u8 aggBufSize = 5;
+ 
+-	if (
+-		pBtCoexist->bManualControl ||
+-		pBtCoexist->bStopCoexDm ||
+-		pBtCoexist->btInfo.bBtDisabled
+-	)
++	if (pBtCoexist->bManualControl || pBtCoexist->bStopCoexDm)
++		return;
++
++	/* Powering on the chip gives the antenna to Bluetooth and leaves the remembered
++	 * state unchanged. Without force the switch is skipped and no beacon arrives.
++	 */
++	if (type == BTC_ASSOCIATE_START)
++		halbtc8723b1ant_PsTdma(pBtCoexist, FORCE_EXEC, false, 8);
++
++	if (pBtCoexist->btInfo.bBtDisabled)
+ 		return;
+ 
+ 	if (type == BTC_ASSOCIATE_START) {
+--- a/include/rtw_version.h
++++ b/include/rtw_version.h
+@@ -1,3 +1,3 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
+-#define DRIVERVERSION	"v4.3.5.5_12290.20140916_BTCOEX20140507-4E40"
++#define DRIVERVERSION	"v4.3.5.5_12290.20140916_BTCOEX20140507-4E40.miix1"
+ #define BTCOEXVERSION	"BTCOEX20140507-4E40"
