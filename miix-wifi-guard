@@ -72,7 +72,8 @@ def connecting(dev):
 def reload_driver():
     # Once stuck, the driver refuses every connection until it is loaded anew.
     print('reloading the Wi-Fi driver', flush=True)
-    run('modprobe', '-r', DRIVER)
+    # modprobe -r would also unload cfg80211, and wpa_supplicant would fall back to its old interface.
+    run('rmmod', DRIVER)
     time.sleep(2)
     run('modprobe', DRIVER)
     if not os.path.isdir(f'/sys/module/{DRIVER}'):

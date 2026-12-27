@@ -35,7 +35,7 @@ def simulate(repair, chip=True, load_fails=0, wifi=True):
             return '30 (disconnected)'
         if line.startswith('systemctl restart'):
             step = 'services'
-        elif line.startswith('modprobe -r'):
+        elif line.startswith('rmmod'):
             step, w['loaded'] = 'unload', False
         elif line.startswith('modprobe'):
             step = 'load'
@@ -114,7 +114,7 @@ def live():
     def test_run(*cmd):
         if not state['reloaded'] and (cmd[0] == 'systemctl' or 'up' in cmd or 'connect' in cmd):
             return ''
-        if cmd[0] == 'modprobe':
+        if cmd[0] in ('rmmod', 'modprobe'):
             print(f'{time.monotonic() - start:.0f} s: {" ".join(cmd)}', flush=True)
         answer = run(*cmd)
         if cmd == ('modprobe', g['DRIVER']):

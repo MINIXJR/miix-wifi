@@ -29,6 +29,7 @@ if [ "$1" != remove ]; then
 	# dkms leaves out a module that does not count as newer than the one of the kernel.
 	[ -e "/lib/modules/$kernel/updates/dkms/r8723bs.ko" ] || { echo "not installed for the running kernel $kernel" >&2; exit 1; }
 fi
-modprobe -r r8723bs
+# modprobe -r would also unload cfg80211, and wpa_supplicant would fall back to its old interface.
+[ ! -d /sys/module/r8723bs ] || rmmod r8723bs
 modprobe r8723bs || { echo 'the driver does not load, see dmesg' >&2; exit 1; }
 echo "loaded: $(modinfo -n r8723bs)"
