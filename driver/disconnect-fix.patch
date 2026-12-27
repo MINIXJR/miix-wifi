@@ -1,0 +1,31 @@
+--- a/include/rtw_version.h
++++ b/include/rtw_version.h
+@@ -1,3 +1,3 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
+-#define DRIVERVERSION	"v4.3.5.5_12290.20140916_BTCOEX20140507-4E40.miix1"
++#define DRIVERVERSION	"v4.3.5.5_12290.20140916_BTCOEX20140507-4E40.miix2"
+ #define BTCOEXVERSION	"BTCOEX20140507-4E40"
+--- a/os_dep/ioctl_cfg80211.c
++++ b/os_dep/ioctl_cfg80211.c
+@@ -3,6 +3,8 @@
+  *
+  * Copyright(c) 2007 - 2012 Realtek Corporation. All rights reserved.
+  *
++ * Changed 2026-12-27: lost connection reported in rtw_cfg80211_indicate_disconnect()
++ *
+  ******************************************************************************/
+ 
+ #include <linux/etherdevice.h>
+@@ -486,7 +488,11 @@
+ 		return;
+ 
+ 	if (!padapter->mlmepriv.not_indic_disco) {
+-		if (check_fwstate(&padapter->mlmepriv, _FW_LINKED)) {
++		/* When the driver changes the access point, it clears _FW_LINKED without
++		 * a report. If that fails, cfg80211 still counts the interface as connected
++		 * and refuses every new connection until it is told about the disconnect.
++		 */
++		if (check_fwstate(&padapter->mlmepriv, _FW_LINKED) || pwdev->connected) {
+ 			cfg80211_disconnected(padapter->pnetdev, 0,
+ 					      NULL, 0, true, GFP_ATOMIC);
+ 		} else {

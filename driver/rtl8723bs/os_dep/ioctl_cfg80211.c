@@ -3,6 +3,8 @@
  *
  * Copyright(c) 2007 - 2012 Realtek Corporation. All rights reserved.
  *
+ * Changed 2026-12-27: lost connection reported in rtw_cfg80211_indicate_disconnect()
+ *
  ******************************************************************************/
 
 #include <linux/etherdevice.h>
@@ -486,7 +488,11 @@ void rtw_cfg80211_indicate_disconnect(struct adapter *padapter)
 		return;
 
 	if (!padapter->mlmepriv.not_indic_disco) {
-		if (check_fwstate(&padapter->mlmepriv, _FW_LINKED)) {
+		/* When the driver changes the access point, it clears _FW_LINKED without
+		 * a report. If that fails, cfg80211 still counts the interface as connected
+		 * and refuses every new connection until it is told about the disconnect.
+		 */
+		if (check_fwstate(&padapter->mlmepriv, _FW_LINKED) || pwdev->connected) {
 			cfg80211_disconnected(padapter->pnetdev, 0,
 					      NULL, 0, true, GFP_ATOMIC);
 		} else {

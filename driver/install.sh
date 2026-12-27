@@ -7,15 +7,16 @@ set -e
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo 'run: sudo ./install.sh' >&2; exit 1; }
 PATH=$PATH:/usr/sbin:/sbin
-name=miixwifi version=1.0 kernel=$(uname -r)
+name=miixwifi version=1.1 kernel=$(uname -r)
 command -v dkms >/dev/null || { echo 'needs dkms: sudo apt install dkms linux-headers-amd64' >&2; exit 1; }
 if [ "$1" != remove ]; then
 	case $kernel in 6.1.*) ;; *) echo "made for the 6.1 kernels of Debian 12, running is $kernel" >&2; exit 1;; esac
 	[ -d "/lib/modules/$kernel/build" ] || { echo "needs the kernel headers: sudo apt install linux-headers-$kernel" >&2; exit 1; }
 fi
-if dkms status "$name/$version" | grep -q .; then
-	dkms remove "$name/$version" --all
-fi
+for installed in $(dkms status "$name" | sed -n "s|^$name/\([^,:]*\).*|\1|p" | sort -u); do
+	dkms remove "$name/$installed" --all
+	rm -rf "/usr/src/$name-$installed"
+done
 rm -rf "/usr/src/$name-$version"
 if [ "$1" != remove ]; then
 	mkdir "/usr/src/$name-$version"

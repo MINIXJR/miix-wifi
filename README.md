@@ -2,10 +2,12 @@
 
 For the Wi-Fi chip RTL8723BS (driver `r8723bs`) of the Lenovo Miix 300-10IBY. Two independent parts:
 
-- [`driver/`](#the-corrected-driver): the Wi-Fi driver of Debian's kernel 6.1 with a correction. Wi-Fi connects at the first attempt.
+- [`driver/`](#the-corrected-driver): the Wi-Fi driver of Debian's kernel 6.1 with two corrections. Wi-Fi connects at the first attempt, and the driver no longer gets stuck when a change of the access point fails.
 - [`miix-wifi-guard`](#the-watchdog): a watchdog that reconnects when the connection is lost, for tablets that run unattended, for example as a kiosk.
 
 ## The corrected driver
+
+### Slow connecting
 
 With the original driver, connecting can take up to two minutes after a start or after sleep. The log (`journalctl -u wpa_supplicant`) shows failed attempts, most of them after about 6 seconds:
 
@@ -15,7 +17,7 @@ CTRL-EVENT-ASSOC-REJECT status_code=1
 
 **Cause:** Wi-Fi and Bluetooth share one antenna in this chip. Switching the chip on assigns the antenna to Bluetooth. The driver has to switch it to shared use before it connects, but skips this step when its remembered state says that it is already done. The chip then does not receive the router. A search always forces the switch, so the router still appears in the list of networks.
 
-**Correction:** the switch is also forced before connecting. All changes to Debian's source are in [`driver/antenna-fix.patch`](driver/antenna-fix.patch).
+**Correction:** the switch is also forced before connecting. Patch: [`driver/antenna-fix.patch`](driver/antenna-fix.patch).
 
 | Lenovo Miix 300-10IBY, Debian 12, kernel 6.1.0-59 | Original driver | Corrected driver |
 |---|---|---|
@@ -23,9 +25,33 @@ CTRL-EVENT-ASSOC-REJECT status_code=1
 | Driver loaded anew, original and corrected behavior in turns | 12 seconds once, not within 45 seconds twice | 4, 4 and 9 seconds |
 | Bluetooth packets lost while Wi-Fi connects | not measured | 0 of 719 |
 
-Not tested: Bluetooth sound, waking from sleep, other devices with this chip.
+### Stuck driver
 
-The correction does not cover the second fault of this driver: broadcasts can stop arriving after the router changes its group key. The watchdog detects this and reconnects.
+With the original driver, Wi-Fi can stay offline until the tablet restarts or the driver is loaded anew. This can happen after the router changes its channel, or when the tablet changes between two access points. The log repeats:
+
+```
+Association request to the driver failed
+```
+
+**Cause:** when the driver loses the access point while it searches for it or changes to another one, it reports a failed attempt to connect. The kernel (cfg80211) needs the report of a lost connection. Without it, the kernel still counts Wi-Fi as connected and refuses every new connection with `EALREADY`.
+
+**Correction:** the driver reports the lost connection. Patch: [`driver/disconnect-fix.patch`](driver/disconnect-fix.patch).
+
+The fault was provoked by making the driver ignore everything it receives for a while. Each case ran once per behavior:
+
+| Reception fails while | Original behavior | Corrected behavior |
+|---|---|---|
+| the driver is connected | stuck, 6 of 6 attempts refused | connected again after 8.8 seconds |
+| the driver searches for the router, and a disconnect is requested | stuck, 7 of 7 attempts refused | connected again after 5.8 seconds |
+| a change of the access point is requested | stuck, 5 of 5 attempts refused | connected again after 5.4 seconds |
+
+"Stuck" means no connection within 45 seconds after reception was back.
+
+### Limits
+
+Not tested: Bluetooth sound, waking from sleep, other devices with this chip, a change of the router's channel with the corrected driver.
+
+Broadcasts can still stop arriving after the router changes its group key. The watchdog detects this and reconnects.
 
 ### Installing the driver
 
@@ -48,7 +74,7 @@ The driver is built again after every update of the 6.1 kernel. `sudo ./driver/i
 - the router does not answer, or
 - broadcasts no longer arrive. The tablet looks connected then, but other devices cannot find it.
 
-When reconnecting does not help, it restarts the network services. After about five minutes offline, it also reloads the Wi-Fi driver, because `r8723bs` can get stuck and then refuses every connection (`Association request to the driver failed` in the log). Drivers of other Wi-Fi chips are left alone.
+When reconnecting does not help, it restarts the network services. After about five minutes offline, it also reloads the Wi-Fi driver, because the original `r8723bs` can get [stuck](#stuck-driver). Drivers of other Wi-Fi chips are left alone.
 
 ### Installing the watchdog
 
